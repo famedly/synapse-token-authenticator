@@ -557,7 +557,7 @@ sequenceDiagram
 
     Note over App: Click "Log in"
     create participant Synapse
-    App->>Synapse: POST /login submits<br> predetermined JWT<br> token data
+    App->>Synapse: POST /_matrix/client/v3/login submits<br> predetermined JWT token data
     create participant Mod as Synapse Token<br>Authenticator
     Synapse->>Mod: Calls Token<br> Authenticator Module
     Note over Mod: Verify correct fields in JWT<br> token data and validate data
@@ -597,24 +597,16 @@ sequenceDiagram
     participant Synapse
 
     Note over App: Click "Log in with Provider"
-    App->>Synapse: GET /_famedly/login/com.famedly.login.token.oidc
-    Synapse-->>App: Receive JSON Metadata
-    App->>IDp: GET /authorize?response_type=code&client_id=...
-    IDp-->>App: Prompt for login
-    App->>IDp: Submit credentials
-    IDp-->>App: Respond with secret code
-    App->>IDp: POST /token (secret code, client_secret)
-    IDp-->>App: Returns ID Token & JWT token data
-    Note over App: Client validates ID Token<br/>(JWT signature, exp, aud)
-    App->>Synapse: POST /login submit JWT token data
+    Note over App,Synapse: Do magic IDp stuff to get auth token
+    App->>Synapse: POST /_matrix/client/v3/login, submit secret code in request
     create participant Mod as Synapse Token<br>Authenticator
     Synapse->>Mod: Calls Token<br> Authenticator Module
-    Mod->>IDp: Sends token data to introspection endpoint
-    IDp-->>Mod: Respond with introspection data to validate
-    Mod->>Mod: Validates JWT token<br> introspection data
+    Mod->>IDp: POST /token, submit secret code
+    IDp-->>Mod: Returns ID Token & JWT token data
+    Mod->>Mod: Validates JWT token data<br> ID Token(localpart), and rights
     destroy Mod
     Mod-->>Synapse: Returns success or failure
-    Synapse-->>App: Returns Access Token for Synapse
+    Synapse-->>App: Returns Access Token from Synapse
 ```
 
 ### OAUTH Authentication
@@ -647,25 +639,20 @@ sequenceDiagram
     participant IDp
 
     Note over App: Click "Log in with Provider"
-    App->>IDp: GET /authorize?response_type=code&client_id=...
-    IDp-->>App: Prompt for login
-    App->>IDp: Submit credentials
-    IDp-->>App: Respond with secret code
-    App->>IDp: POST /token (secret code, client_secret)
-    IDp-->>App: Returns login package(JWT token data)
     create participant Synapse
-    App->>Synapse: POST /login submit JWT token data
+    Note over App,Synapse: Do magic IDp stuff to get auth token
+    App->>Synapse: POST /_matrix/client/v3/login, submit opaque auth token in request
     create participant Mod as Synapse Token<br>Authenticator
     Synapse->>Mod: Calls Token<br> Authenticator Module
     opt JWT Validation
-        opt
+        opt JWK endpoint set
             Mod->>IDp: Fetch from defined JWK Set endpoint
             IDp-->>Mod: Receive JWK Set data
         end
         Note over Mod: Validates JWT from IDp with JWK Set
     end
     opt Introspection Validation
-        Mod->>IDp: Send token data to introspection endpoint
+        Mod->>IDp: Send opaque auth token to introspection endpoint
         IDp-->>Mod: Receive back introspection data to validate
         Note over Mod: Validates JWT token introspection data
     end
@@ -701,32 +688,28 @@ Flow diagram:
 sequenceDiagram
     participant App as Web/Mobile Client
     participant IDp as Gematik Central IDp
+    participant Synapse
+    participant Mod as Synapse Token<br>Authenticator
 
-    Note over App: App requests User tap EPa<br> card on back of reader device
-    App->>IDp: GET /authorize?...
-    IDp-->>App: Prompt for 6 digit pin code
-    App->>IDp: User enters 6 digit pin code
-    IDp-->>App: Respond with secret code
-    App->>IDp: POST /token (secret code, client_secret)
-    create participant Synapse
-    IDp->>Synapse: Request encryption keys from JWKS endpoint
-    Synapse-->>IDp: Receive encryption keys
-    Note over IDp: Encrypt JWE for login package
-    destroy IDp
-    IDp-->>App: Returns login package(JWE token data)
-    App->>Synapse: POST /login submit JWE token data
-    create participant Mod as Synapse Token<br>Authenticator
-    Synapse->>Mod: Calls Token<br> Authenticator Module
-    alt
-        Note over Mod:  Fetch JWKS from defined endpoint
+    Note over App: App requests user tap ePA<br>card on back of reader device
+    Note over App,Synapse: Do magic IDp stuff to get auth token
+    App->>Synapse: POST /_matrix/client/v3/login, submit opaque auth token in request
+    IDp->>Synapse: GET {enc_jwks_endpoint}
+    Synapse-->>IDp: Receive public encryption key to verify IDp response
+    Note over IDp: Sign access token (JWT),<br>then encrypt it with the<br>homeserver key (JWE)
+    IDp-->>App: Returns access token (JWE)
+    App->>Synapse: POST /login (JWE)
+    Synapse->>Mod: Calls Token<br>Authenticator Module
+    alt jwks_endpoint set
+        Mod->>IDp: GET {jwks_endpoint}
+        IDp-->>Mod: IdP signing keys (jwk_set)
+    else
+        Note over Mod: Use jwk_set from config
     end
-    alt
-        Note over Mod:  Use config defined JWKS
-    end
-    Note over Mod: Decrypts JWE using JWK
-    Note over Mod: Extracts user information such<br> as displayname and MXID from JWT
-    destroy Mod
-    Mod-->>Synapse: Returns success or failure
+    Note over Mod: Decrypt JWE with enc_jwk<br>(homeserver private key)
+    Note over Mod: Verify inner JWT signature<br>with jwk_set
+    Note over Mod: Check header and claims and build MXID
+    Mod-->>Synapse: Returns MXID or failure
     Synapse-->>App: Returns Access Token for Synapse
 ```
 
