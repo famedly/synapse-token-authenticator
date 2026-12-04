@@ -37,6 +37,7 @@ Synapse Token Authenticator is a synapse auth provider which allows for token au
 - [Usage](#usage)
     - [JWT Authentication](#jwt-authentication)
     - [OIDC Authentication](#oidc-authentication)
+    - [OAUTH Authentication](#oauth-authentication)
     - [ePA Authentication](#epa-authentication)
 - [Testing](#testing)
 - [Releasing](#releasing)
@@ -548,6 +549,23 @@ Next you need to post this token to the `/login` endpoint of synapse. Be sure th
 }
 ```
 
+Flow diagram:
+
+```mermaid
+sequenceDiagram
+    participant App as Web/Mobile Client
+
+    Note over App: Click "Log in"
+    create participant Synapse
+    App->>Synapse: POST /_matrix/client/v3/login submits<br> predetermined JWT token data
+    create participant Mod as Synapse Token<br>Authenticator
+    Synapse->>Mod: Calls Token<br> Authenticator Module
+    Note over Mod: Verify correct fields in JWT<br> token data and validate data
+    destroy Mod
+    Mod-->>Synapse: Returns success or failure
+    Synapse-->>App: Returns Access<br> Token for Synapse
+```
+
 ### OIDC Authentication
 
 First, the user needs to obtain an Access token and an ID token from the IDP:
@@ -570,6 +588,81 @@ Next, the client needs to use these tokens and construct a payload to the login 
 }
 ```
 
+Flow diagram:
+
+```mermaid
+sequenceDiagram
+    participant App as Web/Mobile Client
+    participant IDp
+    participant Synapse
+
+    Note over App: Click "Log in with Provider"
+    Note over App,Synapse: Do magic IDp stuff to get auth token
+    App->>Synapse: POST /_matrix/client/v3/login, submit secret code in request
+    create participant Mod as Synapse Token<br>Authenticator
+    Synapse->>Mod: Calls Token<br> Authenticator Module
+    Mod->>IDp: POST /token, submit secret code
+    IDp-->>Mod: Returns ID Token & JWT token data
+    Mod->>Mod: Validates JWT token data<br> ID Token(localpart), and rights
+    destroy Mod
+    Mod-->>Synapse: Returns success or failure
+    Synapse-->>App: Returns Access Token from Synapse
+```
+
+### OAUTH Authentication
+
+First, the user needs to obtain an Access token from the IDP:
+
+```http
+POST https://idp.example.org/oauth/v2/token
+
+```
+
+Next, the client needs to use this token and construct a payload to the login endpoint:
+
+```jsonc
+{
+  "type": "com.famedly.login.token.oauth",
+  "identifier": {
+    "type": "m.id.user",
+    "user": "alice" // The user's localpart, extracted from the localpart in the ID token returned by the IDP
+  },
+  "token": "<opaque access here>" // The access token returned by the IDP
+}
+```
+
+Flow diagram:
+
+```mermaid
+sequenceDiagram
+    participant App as Web/Mobile Client
+    participant IDp
+
+    Note over App: Click "Log in with Provider"
+    create participant Synapse
+    Note over App,Synapse: Do magic IDp stuff to get auth token
+    App->>Synapse: POST /_matrix/client/v3/login, submit opaque auth token in request
+    create participant Mod as Synapse Token<br>Authenticator
+    Synapse->>Mod: Calls Token<br> Authenticator Module
+    opt JWT Validation
+        opt JWK endpoint set
+            Mod->>IDp: Fetch from defined JWK Set endpoint
+            IDp-->>Mod: Receive JWK Set data
+        end
+        Note over Mod: Validates JWT from IDp with JWK Set
+    end
+    opt Introspection Validation
+        Mod->>IDp: Send opaque auth token to introspection endpoint
+        IDp-->>Mod: Receive back introspection data to validate
+        Note over Mod: Validates JWT token introspection data
+    end
+    Mod->>Mod: Resolve MXID from previous<br>Validation steps
+    Mod->>Mod: Check MXID exists
+    destroy Mod
+    Mod-->>Synapse: Returns success or failure
+    Synapse-->>App: Returns Access Token for Synapse
+```
+
 ### ePa Authentication
 
 First the user needs to obtain an access token from the idp. This token need to be signed and later encrypted ([JWE](https://datatracker.ietf.org/doc/html/rfc7516)).
@@ -588,6 +681,37 @@ Next, the client needs to use these tokens and construct a payload to the login 
 ```
 
 For this flow the `user` field will be ignored.
+
+Flow diagram:
+
+```mermaid
+sequenceDiagram
+    participant App as Web/Mobile Client
+    participant IDp as Gematik Central IDp
+    participant Synapse
+    participant Mod as Synapse Token<br>Authenticator
+
+    Note over App: App requests user tap ePA<br>card on back of reader device
+    Note over App,Synapse: Do magic IDp stuff to get auth token
+    App->>Synapse: POST /_matrix/client/v3/login, submit opaque auth token in request
+    IDp->>Synapse: GET {enc_jwks_endpoint}
+    Synapse-->>IDp: Receive public encryption key to verify IDp response
+    Note over IDp: Sign access token (JWT),<br>then encrypt it with the<br>homeserver key (JWE)
+    IDp-->>App: Returns access token (JWE)
+    App->>Synapse: POST /login (JWE)
+    Synapse->>Mod: Calls Token<br>Authenticator Module
+    alt jwks_endpoint set
+        Mod->>IDp: GET {jwks_endpoint}
+        IDp-->>Mod: IdP signing keys (jwk_set)
+    else
+        Note over Mod: Use jwk_set from config
+    end
+    Note over Mod: Decrypt JWE with enc_jwk<br>(homeserver private key)
+    Note over Mod: Verify inner JWT signature<br>with jwk_set
+    Note over Mod: Check header and claims and build MXID
+    Mod-->>Synapse: Returns MXID or failure
+    Synapse-->>App: Returns Access Token for Synapse
+```
 
 ## Testing
 
