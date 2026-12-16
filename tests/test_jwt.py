@@ -152,6 +152,20 @@ class JWTTests(ModuleApiTestCase):
         )
         assert result[0] == "@alice:example.test"
 
+    async def test_valid_login_with_null_valued_claim(self):
+        """Regression test for jwcrypto 1.6.2 and 1.6.3.
+
+        Those releases rejected any token carrying a claim with a `null`
+        value, even for claims we never ask about.
+        Real tokens do contain e.g. `"locale": null`. The
+        check was removed again in 1.6.4.
+        """
+        token = get_jwt_token("alice", claims={"locale": None})
+        result = await self.hs.mockmod.check_jwt_auth(
+            "alice", "com.famedly.login.token", {"token": token}
+        )
+        assert result[0] == "@alice:example.test"
+
     async def test_valid_login_with_admin(self):
         token = get_jwt_token("alice", admin=True)
         result = await self.hs.mockmod.check_jwt_auth(
