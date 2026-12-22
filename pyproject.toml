@@ -27,7 +27,7 @@ classifiers = [
 ]
 dependencies = [
   # 1.6.2 and 1.6.3 have issues with null claims, see test_valid_login_with_null_valued_claim
-  "jwcrypto!=1.6.2,!=1.6.3",
+  "jwcrypto>=1.6.4",
   "twisted",
   "pydantic",
 ]
