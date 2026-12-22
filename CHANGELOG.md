@@ -2,7 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.14.2] - 20026-11-25
+## [0.15.0] - 2026-12-22
+
+- test: regression test to make sure that jwcrypto doesn't reject `null` claims (FrenchGithubUser)
+- chore: add support for python 3.14 and 3.15 (FrenchGithubUser)
+- docs: Update README to include OAuth Usage description and add flow diagrams to all Usage sections (Jason Little)
+
+## [0.14.2] - 2026-11-25
 
 This release is to fix base64 encoding being rejected for a configured JWT secret.
 
