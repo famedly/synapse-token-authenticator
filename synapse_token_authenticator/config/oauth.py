@@ -39,6 +39,7 @@ class JwtValidationConfig:
     alternative_fq_uids_path: Path | None = None
     displayname_path: Path | None = None
     admin_path: PathList | None = None
+    user_type_paths: dict[str, PathList] = Field(default_factory=dict)
     email_path: Path | None = None
     required_scopes: str | list[str] | None = None
     jwk_set: JWKSet | JWK | None = None
@@ -114,6 +115,7 @@ class IntrospectionValidationConfig:
     alternative_fq_uids_path: Path | None = None
     displayname_path: Path | None = None
     admin_path: PathList | None = None
+    user_type_paths: dict[str, PathList] = Field(default_factory=dict)
     email_path: Path | None = None
     required_scopes: str | list[str] | None = None
 

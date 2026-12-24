@@ -17,11 +17,13 @@ import json
 from copy import deepcopy
 from unittest import mock
 
+import pytest
 from jwcrypto.jwk import JWKSet
 from synapse.types import JsonDict
 
 import tests.unittest as synapsetest
 from synapse_token_authenticator.resources.metadata import MetadataResource
+from synapse_token_authenticator.token_authenticator import TokenAuthenticator
 from tests import (
     ModuleApiTestCase,
     get_jwk,
@@ -359,6 +361,77 @@ class CustomFlowTests(ModuleApiTestCase):
 
         register_user_mock.assert_called_with("alice", admin=True)
         assert result[0] == "@alice:example.test"
+
+    config_for_jwt_user_types = deepcopy(config_for_jwt_admin_path)
+    config_for_jwt_user_types["user_types"] = {"extra_user_types": ["service"]}
+    config_for_jwt_user_types["modules"][0]["config"]["oauth"]["jwt_validation"][
+        "user_type_paths"
+    ] = {
+        "support": ["roles", "Support"],
+        "bot": ["roles", "Bot"],
+        "service": ["roles", "Service"],
+    }
+
+    @synapsetest.override_config(config_for_jwt_user_types)
+    @mock.patch("synapse.module_api.ModuleApi.check_user_exists", return_value=False)
+    @mock.patch(
+        "synapse.http.client.SimpleHttpClient.get_raw", return_value=jwks.export()
+    )
+    def test_login_register_user_type(self, *args):
+        """Registers in Synapse's own store: only there the type meets the directory."""
+        for role, in_directory in (
+            ("Support", False),
+            ("Bot", True),
+            ("Service", True),
+        ):
+            name = role.lower()
+            mxid = f"@{name}:example.test"
+            claims = {
+                "urn:messaging:matrix:localpart": name,
+                "urn:messaging:matrix:mxid": mxid,
+                "scope": "bar foo",
+                "roles": {"Admin": ["1"], role: ["1"]},
+            }
+            # get_success, not await: the registration needs the reactor to run.
+            result = self.get_success(
+                self.hs.mockmod.check_oauth(
+                    name,
+                    "com.famedly.login.token.oauth",
+                    {"token": get_jwt_token(f"{name}id", claims=claims)},
+                )
+            )
+
+            assert result[0] == mxid
+            user = self.get_success(self.store.get_user_by_id(mxid))
+            assert user.user_type == name
+            assert user.is_admin
+            entry = self.get_success(self.store._get_user_in_directory(mxid))
+            assert (entry is not None) == in_directory, role
+
+    @synapsetest.override_config(config_for_jwt_user_types)
+    @mock.patch("synapse.module_api.ModuleApi.check_user_exists", return_value=False)
+    @mock.patch(
+        "synapse.http.client.SimpleHttpClient.get_raw", return_value=jwks.export()
+    )
+    @mock.patch(
+        "synapse.module_api.ModuleApi.record_user_external_id",
+        new_callable=mock.AsyncMock,
+    )
+    @mock.patch("synapse.module_api.ModuleApi.register_user")
+    async def test_login_register_without_user_type(self, register_user_mock, *args):
+        token = get_jwt_token("aliceid", claims=default_claims)
+        await self.hs.mockmod.check_oauth(
+            "alice", "com.famedly.login.token.oauth", {"token": token}
+        )
+
+        register_user_mock.assert_called_with("alice", admin=True)
+
+    @synapsetest.override_config(config_for_jwt_user_types)
+    def test_unknown_user_type_is_refused_at_start(self):
+        config = deepcopy(self.hs.mockmod.config)
+        config.oauth.jwt_validation.user_type_paths = {"unknown": ["roles", "Bot"]}
+        with pytest.raises(ValueError, match="no user type 'unknown'"):
+            TokenAuthenticator(config, self.module_api)
 
     config_for_jwt_admin_path_wrong = deepcopy(config_for_jwt_admin_path)
     config_for_jwt_admin_path_wrong["modules"][0]["config"]["oauth"]["jwt_validation"][

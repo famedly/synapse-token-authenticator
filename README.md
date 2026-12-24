@@ -186,6 +186,7 @@ If `notify_on_registration` is set then `notify_on_registration.url` will be cal
 | `alternative_fq_uids_path` | [`Path`](#path) (optional)                                                                                                                     |
 | `displayname_path`         | [`Path`](#path) (optional)                                                                                                                     |
 | `admin_path`               | [`PathList`](#pathlist) (optional)                                                                                                             |
+| `user_type_paths`          | [`PathList`](#pathlist) by user type (optional)                                                                                                |
 | `email_path`               | [`Path`](#path) (optional)                                                                                                                     |
 | `required_scopes`          | Space separated string or a list of strings (optional)                                                                                         |
 | `jwk_set`                  | [JWKSet](https://datatracker.ietf.org/doc/html/rfc7517#section-5) or [JWK](https://datatracker.ietf.org/doc/html/rfc7517#section-4) (optional) |
@@ -196,6 +197,7 @@ If `notify_on_registration` is set then `notify_on_registration.url` will be cal
 
 - Exactly one of `jwk_set`, `jwk_file`, or `jwks_endpoint` must be specified. They are mutually exclusive and configuring more than one will result in a configuration error.
 - If using `alternative_fq_uids_path`, then omit `localpart_path` and `fq_uid_path`. This or those, not both.
+- `user_type_paths` sets the user type an account is registered with: the first one whose path has a value in the token, e.g. `{support: [roles, Support], bot: [roles, Bot]}`. Synapse knows `support`, which it keeps out of the user directory, `bot`, and those of its own setting `user_types.extra_user_types`. An account that exists already keeps its type.
 
 #### IntrospectionValidationConfig
 
@@ -211,11 +213,13 @@ If `notify_on_registration` is set then `notify_on_registration.url` will be cal
 | `alternative_fq_uids_path` | [`Path`](#path) (optional)                                |
 | `displayname_path`         | [`Path`](#path) (optional)                                |
 | `admin_path`               | [`PathList`](#pathlist) (optional)                        |
+| `user_type_paths`          | [`PathList`](#pathlist) by user type (optional)           |
 | `email_path`               | [`Path`](#path) (optional)                                |
 | `required_scopes`          | Space separated string or a list of strings (optional)    |
 **Requirements**
 
 - If using `alternative_fq_uids_path`, then omit `localpart_path` and `fq_uid_path`. This or those, not both.
+- `user_type_paths` sets the user type an account is registered with: the first one whose path has a value in the token, e.g. `{support: [roles, Support], bot: [roles, Bot]}`. Synapse knows `support`, which it keeps out of the user directory, `bot`, and those of its own setting `user_types.extra_user_types`. An account that exists already keeps its type.
 
 **Notes**
 

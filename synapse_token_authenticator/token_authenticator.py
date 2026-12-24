@@ -38,6 +38,7 @@ from synapse_token_authenticator.utils import (
     get_oidp_metadata,
     get_reconcile_claim_paths,
     get_reconciled_claim,
+    get_user_type,
     validate_scopes,
 )
 
@@ -80,6 +81,17 @@ class TokenAuthenticator:
             )
 
         if self.config.oauth:
+            known_types = self.api._hs.config.user_types.all_user_types
+            for validation in (
+                self.config.oauth.jwt_validation,
+                self.config.oauth.introspection_validation,
+            ):
+                for user_type in validation.user_type_paths if validation else ():
+                    if user_type not in known_types:
+                        raise ValueError(
+                            f"user_type_paths: Synapse has no user type '{user_type}', only {known_types}"
+                        )
+
             if self.config.oauth.expose_metadata_resource:
                 resource_name = self.config.oauth.expose_metadata_resource["name"]
                 self.api.register_web_resource(
@@ -541,6 +553,14 @@ class TokenAuthenticator:
                 oauth_config.introspection_validation,
                 "admin_path",
             )
+            user_type = all_list_elems_are_equal_return_the_elem(
+                [
+                    get_user_type(jwt_claims, oauth_config.jwt_validation),
+                    get_user_type(
+                        introspection_claims, oauth_config.introspection_validation
+                    ),
+                ]
+            )
             email = get_reconciled_claim(
                 jwt_claims,
                 introspection_claims,
@@ -600,7 +620,17 @@ class TokenAuthenticator:
                     if oauth_config.notify_on_registration.interrupt_on_error:
                         return None
 
-            user_id = await self.api.register_user(localpart, admin=bool(admin))
+            if user_type:
+                # The module API's register_user takes no type, and a type set later
+                # leaves an account that is now `support` in the user directory.
+                registration = self.api._hs.get_registration_handler()
+                user_id = await registration.register_user(
+                    localpart=localpart,
+                    admin=bool(admin),
+                    user_type=user_type,
+                )
+            else:
+                user_id = await self.api.register_user(localpart, admin=bool(admin))
             logger.debug(
                 "User '%s' created as '{%s}'",
                 localpart,

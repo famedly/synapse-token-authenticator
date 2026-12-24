@@ -150,6 +150,16 @@ def get_reconciled_claim(
     )
 
 
+def get_user_type(claims: dict, validation_config: Any) -> str | None:
+    """The first of the config's `user_type_paths` with a value in the claims."""
+    if validation_config is None:
+        return None
+    for user_type, path in validation_config.user_type_paths.items():
+        if get_path_in_dict(path, claims) is not None:
+            return user_type
+    return None
+
+
 def get_reconcile_claim_paths(
     jwt_claims: dict,
     introspection_claims: dict,
